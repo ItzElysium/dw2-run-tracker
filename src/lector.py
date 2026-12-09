@@ -310,21 +310,58 @@ def mezclar(run, nueva):
 
 UNION = [re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+L[vyu]\.?\s*(\d{1,3})\s+joined\s+the\s+Digi", re.I),
          re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+joins\s+the\s+party", re.I)]
+CONFIRMA = re.compile(r"sent\s+to\s+storage|joins?\s+(the|your)\s+party|joined\s+(the|your)", re.I)
+OFRECE = re.compile(r"wants\s+to\s+join", re.I)
 
 
 def capturas_en_pantalla(img, mercado):
-    """Busca los avisos "X Lv. N joined the Digi-Lab." / "X joins the party." en toda la ventana.
-    Devuelve [(especie, nivel o None)]."""
+    """Avisos de captura en batalla. En DW2 Online el nombre va en una pestaña encima del mensaje:
+         [Penguinmon]  "It wants to join your party"   -> ofrece unirse
+         [Penguinmon]  "was sent to Storage."          -> se unió (va al storage)
+    Devuelve (confirmados, ofertas, niveles, pistas):
+      confirmados/ofertas: [especie]; niveles: {especie: nivel} leído del panel de batalla ("Vac L1")."""
     W = img.width
-    esc = img if W <= 1400 else img.resize((1400, int(img.height * 1400 / W)))
-    txt = " ".join(t[4] for t in leer(esc))
-    out = []
-    for rx in UNION:
+    esc = img if W <= 1600 else img.resize((1600, int(img.height * 1600 / W)))
+    textos = leer(esc)
+    confirmados, ofertas, niveles = [], [], {}
+
+    def nombre_encima(t):
+        h = t[3] - t[1]
+        cand = [u for u in textos if u is not t and -0.35 * h <= t[1] - u[3] < 1.6 * h and t[1] > u[1]
+                and abs(u[0] - t[0]) < 3 * h]
+        for u in sorted(cand, key=lambda u: t[1] - u[3]):
+            sp = mercado.nombre_especie(u[4])
+            if sp:
+                return sp
+        return None
+
+    for t in textos:
+        if CONFIRMA.search(t[4]) and not OFRECE.search(t[4]):
+            sp = nombre_encima(t)
+            if sp:
+                confirmados.append(sp)
+        elif OFRECE.search(t[4]):
+            sp = nombre_encima(t)
+            if sp:
+                ofertas.append(sp)
+        sp = mercado.nombre_especie(t[4]) if len(t[4]) > 3 else None
+        if sp:     # panel de batalla: "Penguinmon  Vac L1"
+            h = t[3] - t[1]
+            for u in textos:
+                if u is not t and abs((u[1] + u[3]) / 2 - (t[1] + t[3]) / 2) < 0.6 * h and 0 < u[0] - t[2] < 4 * h:
+                    m = re.search(r"\bL\s*(\d{1,3})\b", u[4])
+                    if m:
+                        niveles[sp] = int(m.group(1))
+    txt = " ".join(t[4] for t in textos)
+    for rx in UNION:                         # formatos alternativos ("X Lv. 5 joined the Digi-Lab.")
         for m in rx.finditer(txt):
             sp = mercado.nombre_especie(m.group(1))
             if sp:
-                out.append((sp, int(m.group(2)) if rx.groups > 1 else None))
-    return out
+                confirmados.append(sp)
+                if rx.groups > 1:
+                    niveles[sp] = int(m.group(2))
+    pistas = [t[4] for t in textos if re.search(r"join|digi-?lab|party|wild|recruit|storage", t[4], re.I)]
+    return confirmados, ofertas, niveles, pistas
 
 
 def sprites_mercado(img, textos, mercado):

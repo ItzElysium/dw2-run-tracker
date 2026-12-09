@@ -219,8 +219,7 @@ class Vigilante(threading.Thread):
             return
         self.vuelta = getattr(self, "vuelta", 0) + 1
         if self.estado == "domain":
-            if self.vuelta % 2 == 0:
-                self.buscar_capturas(img)  # avisos de Digimon que se unen
+            self.buscar_capturas(img)      # avisos de Digimon que se unen (duran poco: cada vuelta)
             if self.vuelta % 3:
                 return                     # el piso basta con revisarlo cada 3 vueltas
         hud = lector.piso_hud(img)
@@ -254,14 +253,33 @@ class Vigilante(threading.Thread):
             self.app.evento("sprites", nuevos)
 
     def buscar_capturas(self, img):
-        """Avisos "X Lv. N joined the Digi-Lab." mientras estás en el domain."""
-        for sp, lv in lector.capturas_en_pantalla(img, self.mercado):
-            clave = (sp, lv)
-            if time.time() - self.ult_captura.get(clave, 0) < 20:
-                continue                  # el mismo aviso sigue en pantalla
-            self.ult_captura[clave] = time.time()
-            self.capturas.append({"species": sp, "level": lv, "quality": None, "stage": None})
-            self.app.evento("capturas", list(self.capturas))
+        """Avisos de captura en batalla: "It wants to join your party" y "was sent to Storage."."""
+        confirmados, ofertas, niveles, pistas = lector.capturas_en_pantalla(img, self.mercado)
+        ahora = time.time()
+        self.niveles = getattr(self, "niveles", {})
+        self.niveles.update(niveles)
+        self.ofertas = getattr(self, "ofertas", {})
+        for sp in ofertas:
+            self.ofertas.setdefault(sp, ahora)
+        for sp in confirmados:
+            self.ofertas.pop(sp, None)
+            self.agregar_captura(sp)
+        for sp, t0 in list(self.ofertas.items()):    # quiso unirse y no vimos la confirmación: se cuenta igual
+            if ahora - t0 > 25:
+                self.ofertas.pop(sp)
+                self.agregar_captura(sp)
+        if pistas and not confirmados and not ofertas and ahora - getattr(self, "ult_pista", 0) > 10:
+            self.ult_pista = ahora
+            logging.info(f"posible aviso de captura no reconocido: {pistas}")
+
+    def agregar_captura(self, sp):
+        if time.time() - self.ult_captura.get(sp, 0) < 20:
+            return                         # el mismo aviso sigue en pantalla
+        self.ult_captura[sp] = time.time()
+        lv = getattr(self, "niveles", {}).get(sp)
+        self.capturas.append({"species": sp, "level": lv, "quality": None, "stage": None})
+        logging.info(f"captura detectada: {sp} Lv {lv}")
+        self.app.evento("capturas", list(self.capturas))
 
     def nuevo_resumen(self, img):
         textos = lector.leer(img)
@@ -280,7 +298,7 @@ class Vigilante(threading.Thread):
         self.inicio = None
         for d in self.capturas:          # los Digimon capturados cuentan en la run
             run["loot"].append({"tipo": "digimon", "nombre": d["species"], "datos": dict(d), "capturado": True})
-        self.capturas, self.ult_captura = [], {}
+        self.capturas, self.ult_captura, self.ofertas, self.niveles = [], {}, {}, {}
         run.update({"id": datetime.now().strftime("%Y%m%d-%H%M%S"), "fin": ahora,
                     "duracion": round(duracion) if duracion else None, "duracion_fuente": fuente,
                     "version": VERSION})
