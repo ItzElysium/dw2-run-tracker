@@ -325,3 +325,68 @@ def capturas_en_pantalla(img, mercado):
             if sp:
                 out.append((sp, int(m.group(2)) if rx.groups > 1 else None))
     return out
+
+
+def sprites_mercado(img, textos, mercado):
+    """Tarjetas del mercado de Digimon: nombre de especie con "Lv. N" debajo y el modelo encima.
+    Devuelve [(especie, imagen RGBA cuadrada)] recortadas de la propia pantalla del jugador."""
+    from PIL import Image as _I
+    import difflib as _d, statistics as _st
+    noms = {v.lower(): v for v in mercado.SP.values()}
+    tarjetas = []
+    for t in textos:
+        h = t[3] - t[1]
+        if h < 8:
+            continue
+        debajo = [u for u in textos if u is not t and -0.35 * h < u[1] - t[3] < h * 0.8
+                  and abs(u[0] - t[0]) < h * 0.6 and re.match(r"\s*L[vyu4]\.?\s*\d", u[4])]
+        c = _d.get_close_matches(t[4].strip().lower(), noms.keys(), 1, 0.85) if debajo else []
+        if c:
+            tarjetas.append((t, noms[c[0]]))
+    if not tarjetas:
+        return []
+    # separación entre tarjetas vecinas de la misma fila = ancho de tarjeta + hueco
+    pasos = []
+    for t, _ in tarjetas:
+        h = t[3] - t[1]
+        dx = [u[0] - t[0] for u, _ in tarjetas if u is not t and abs(u[1] - t[1]) < h and u[0] > t[0]]
+        if dx:
+            pasos.append(min(dx))
+    paso = _st.median(pasos) if pasos else 7.6 * _st.median(t[3] - t[1] for t, _ in tarjetas)
+    out, vistos = [], set()
+    for t, sp in tarjetas:
+        if sp in vistos:
+            continue
+        x0 = int(t[0] - 0.03 * paso)
+        x1 = int(x0 + 0.905 * paso)
+        y1 = int(t[1] - 0.02 * paso)
+        y0 = int(y1 - 0.74 * paso)
+        if x0 < 0 or y0 < 0 or x1 > img.width:
+            continue
+        m = max(3, int(paso * 0.03))          # sin el borde de la tarjeta (amarillo/verde al seleccionarla)
+        zona = img.crop((x0 + m, y0 + m, x1 - m, y1)).convert("RGB")
+        px = zona.load()
+        W, H = zona.size
+        mask = _I.new("L", zona.size, 0)
+        mp = mask.load()
+        for y in range(H):
+            for x in range(W):
+                r, g, b = px[x, y]
+                fondo = max(r, g, b) < 45 or (g - r > 10 and g - b > 4 and max(r, g, b) < 115)
+                if y > H * 0.7 and g > r * 1.35 and g > b * 1.1:
+                    fondo = True              # plataforma verde bajo los pies
+                if not fondo:
+                    mp[x, y] = 255
+        caja = mask.getbbox()
+        if not caja or (caja[2] - caja[0]) * (caja[3] - caja[1]) < W * H * 0.02:
+            continue
+        lado = int(max(caja[2] - caja[0], caja[3] - caja[1]) * 1.08) + 2
+        cx, cy = (caja[0] + caja[2]) // 2, (caja[1] + caja[3]) // 2
+        box = (cx - lado // 2, cy - lado // 2, cx - lado // 2 + lado, cy - lado // 2 + lado)
+        rgba = zona.convert("RGBA")
+        rgba.putalpha(mask)
+        cuadro = _I.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        cuadro.paste(rgba.crop(box), (0, 0))
+        out.append((sp, cuadro.resize((96, 96), _I.LANCZOS)))
+        vistos.add(sp)
+    return out

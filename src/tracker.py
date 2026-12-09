@@ -13,7 +13,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from PIL import ImageGrab, ImageDraw
+from PIL import Image, ImageGrab, ImageDraw
 
 if sys.stdout is None:                      # sin consola (pythonw / .exe): evita fallos de librerías que escriben
     sys.stdout = open(os.devnull, "w")
@@ -34,7 +34,9 @@ CAPT = os.path.join(DATOS, "capturas")
 RUNS = os.path.join(DATOS, "runs.jsonl")
 CONFIG = os.path.join(DATOS, "config.json")
 HISTORIAL = os.path.join(DATOS, "historial.html")
+SPRITES = os.path.join(DATOS, "sprites")      # miniaturas recortadas de tu propia pantalla (solo en tu PC)
 os.makedirs(CAPT, exist_ok=True)
+os.makedirs(SPRITES, exist_ok=True)
 logging.basicConfig(filename=os.path.join(DATOS, "tracker.log"), level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
 sys.path.insert(0, AQUI)
@@ -222,6 +224,8 @@ class Vigilante(threading.Thread):
             if self.vuelta % 3:
                 return                     # el piso basta con revisarlo cada 3 vueltas
         hud = lector.piso_hud(img)
+        if not hud and self.estado == "ciudad" and self.vuelta % 3 == 0:
+            self.buscar_sprites(img)       # mercado de Digimon abierto: guarda miniaturas nuevas
         if hud:
             tema, piso = hud
             if self.estado == "ciudad":
@@ -233,6 +237,21 @@ class Vigilante(threading.Thread):
                 self.piso_max = max(piso, self.piso_max or piso)
                 self.app.evento("estado", {"estado": "domain", "inicio": self.inicio,
                                            "fuente": self.inicio_fuente, "tema": tema, "piso": piso})
+
+    def buscar_sprites(self, img):
+        esc = img if img.width <= 1600 else img.resize((1600, int(img.height * 1600 / img.width)))
+        textos = lector.leer(esc)
+        if not any(re.search(r"DN[AÑ]", u[4]) for u in textos):
+            return                         # no hay tarjetas de Digimon en pantalla
+        nuevos = []
+        for sp, im in lector.sprites_mercado(esc, textos, self.mercado):
+            ruta = os.path.join(SPRITES, re.sub(r"[^A-Za-z0-9_-]", "_", sp) + ".png")
+            if not os.path.exists(ruta):
+                im.save(ruta)
+                nuevos.append(sp)
+        if nuevos:
+            logging.info(f"miniaturas nuevas: {nuevos}")
+            self.app.evento("sprites", nuevos)
 
     def buscar_capturas(self, img):
         """Avisos "X Lv. N joined the Digi-Lab." mientras estás en el domain."""
@@ -374,6 +393,7 @@ class App:
         self.overlay_rect = None
         self.nueva_version = None
         self.dg_actual = []
+        self._mini = {}                        # caché de miniaturas para Tk
         self.capturas_vivo = []
         self.clip_ultimo = None
         self.construir()
@@ -575,6 +595,10 @@ class App:
                         self.vig.marcar_entrada("F8")
                     elif dato == 2:
                         self.alternar()
+                elif tipo == "sprites":
+                    self._mini = {}
+                    if self.dg_actual or self.capturas_vivo:
+                        self.pintar_digimon()
                 elif tipo == "capturas":
                     self.capturas_vivo = dato
                     self.pintar_digimon()
@@ -738,6 +762,37 @@ class App:
             run["valor"] = self.mercado.valorar(run["loot"])
             self.recibir_run(run)
 
+    def miniatura(self, especie, lado=34):
+        """Miniatura de la especie si ya la recortaste del mercado, o None."""
+        if not especie:
+            return None
+        if especie in self._mini:
+            return self._mini[especie]
+        foto = None
+        ruta = os.path.join(SPRITES, re.sub(r"[^A-Za-z0-9_-]", "_", especie) + ".png")
+        if os.path.exists(ruta):
+            try:
+                from PIL import ImageTk
+                foto = ImageTk.PhotoImage(Image.open(ruta).resize((lado, lado), Image.LANCZOS))
+            except Exception:
+                logging.error(traceback.format_exc())
+        self._mini[especie] = foto
+        return foto
+
+    def fila_digimon(self, especie, texto, precio, color, color_precio):
+        fr = tk.Frame(self.dg_lista, bg=FONDO)
+        fr.pack(fill="x", padx=6, pady=2)
+        foto = self.miniatura(especie)
+        caja = tk.Label(fr, bg="#1B3128", width=34, height=34)
+        if foto:
+            caja.configure(image=foto)
+        else:
+            caja.configure(text="?", fg=GRIS, font=("Segoe UI", 10), width=3, height=1)
+        caja.pack(side="left", padx=(0, 8))
+        tk.Label(fr, text=texto, fg=color, bg=FONDO, font=("Segoe UI", 9), anchor="w",
+                 justify="left").pack(side="left")
+        tk.Label(fr, text=precio, fg=color_precio, bg=FONDO, font=("Consolas", 9)).pack(side="right")
+
     def pintar_digimon(self):
         for c in self.dg_lista.winfo_children():
             c.destroy()
@@ -745,13 +800,9 @@ class App:
         if self.capturas_vivo and not filas:      # durante la run: lo que se unió, sin calidad aún
             self.dg_lbl.config(text=tr("cap_titulo", n=len(self.capturas_vivo)))
             for d in self.capturas_vivo[-6:]:
-                fr = tk.Frame(self.dg_lista, bg=FONDO)
-                fr.pack(fill="x", padx=8, pady=2)
                 p, _, _ = self.mercado.precio_digimon(d)
-                tk.Label(fr, text=f"{d['species']}" + (f" Lv. {d['level']}" if d.get("level") else ""),
-                         fg=TEXTO, bg=FONDO, font=("Segoe UI", 9), anchor="w").pack(side="left")
-                tk.Label(fr, text=("~" + self.mercado.desglose(p)) if p else tr("sin_precio"), fg=GRIS, bg=FONDO,
-                         font=("Consolas", 9)).pack(side="right")
+                self.fila_digimon(d["species"], d["species"] + (f"  Lv. {d['level']}" if d.get("level") else "")
+                                  + "\nQ?", ("~" + self.mercado.desglose(p)) if p else tr("sin_precio"), TEXTO, GRIS)
             tk.Label(self.dg_lista, text=tr("cap_copiar"), fg=GRIS, bg=FONDO, font=("Segoe UI", 8),
                      wraplength=ANCHO - 40, justify="left").pack(anchor="w", padx=8, pady=(2, 4))
             self.dg_btn.config(text="")
@@ -762,14 +813,13 @@ class App:
         self.dg_lbl.config(text=tr("dg_titulo", n=len(filas), plane=self.mercado.plane(tot)))
         for f in filas[:6]:
             d = f["datos"]
-            fr = tk.Frame(self.dg_lista, bg=FONDO)
-            fr.pack(fill="x", padx=8, pady=2)
             q = d.get("quality")
             col = ORO if q is not None and q >= 95 else VERDE if q is not None and q >= 85 else TEXTO
-            tk.Label(fr, text=f"{d.get('species')} · {d.get('stage') or ''} · Q{q} {digimon.calidad(q) or ''}",
-                     fg=col, bg=FONDO, font=("Segoe UI", 9), anchor="w").pack(side="left")
-            tk.Label(fr, text=self.mercado.desglose(f["car"]) if f["car"] else tr("sin_precio"),
-                     fg=TEXTO if f["car"] else GRIS, bg=FONDO, font=("Consolas", 9)).pack(side="right")
+            self.fila_digimon(d.get("species"),
+                              f"{d.get('species')}" + (f"  Lv. {d['level']}" if d.get("level") else "")
+                              + f"\nQ{q} {digimon.calidad(q) or ''} · {d.get('stage') or ''}",
+                              self.mercado.desglose(f["car"]) if f["car"] else tr("sin_precio"),
+                              col, TEXTO if f["car"] else GRIS)
         if len(filas) > 6:
             tk.Label(self.dg_lista, text=tr("dg_mas", n=len(filas) - 6), fg=GRIS, bg=FONDO,
                      font=("Segoe UI", 8)).pack(anchor="w", padx=8)

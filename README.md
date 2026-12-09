@@ -13,6 +13,7 @@ Herramienta hecha por fans para **DW2 Online**. Mide cada domain run, lee el *Ru
   - Domains: solo si son Glitched.
   - Partes: solo con mods de farmeo valiosos (Reserve EXP, EXP, Toy find, Twin Roll, Gift accept; o Duplicate stat chip / Duplicate toy / Gift keeper en T1–T2) o si son Glitched. Selecciona la parte en el resumen y la herramienta lee sus mods.
   - Digimon: copia tus Digimon desde el juego (exportar) y la herramienta los valora por especie, etapa y Quality (Normal 0–59, Fine 60–84, Rare 85–94, Perfect 95–100).
+- **Miniaturas de tus Digimon**: al abrir el mercado de Digimon del juego, el tracker recorta el modelo de cada tarjeta que ves y lo guarda solo en tu PC (`sprites\`). Desde ahí, tus capturas y Digimon copiados aparecen con su miniatura. El repositorio no incluye ninguna imagen del juego.
 - **Ventanita encima del juego** con la última run, el total de la sesión y Plane/hora. Se arrastra desde la barra de arriba.
 - **Historial** en el navegador: todas tus runs, promedio por domain y exportar a CSV.
 - Español e inglés.
@@ -67,6 +68,7 @@ Fan-made tool for **DW2 Online**. It times every domain run, reads the *Run Summ
   - Domains: only Glitched ones.
   - Parts: only with valuable farming mods (Reserve EXP, EXP, Toy find, Twin Roll, Gift accept; or Duplicate stat chip / Duplicate toy / Gift keeper at T1–T2) or Glitched. Select the part in the summary so its mods can be read.
   - Digimon: copy (export) your Digimon in game and the tool prices them by species, stage and Quality (Normal 0–59, Fine 60–84, Rare 85–94, Perfect 95–100).
+- **Digimon thumbnails**: when you open the in-game Digimon market, the tracker crops the model from each card you see and keeps it on your PC only (`sprites\`). Captures and copied Digimon then show their thumbnail. No game images ship with this repository.
 - **Overlay** on top of the game with the last run, session total and Plane/hour. Drag it from the top bar.
 - **History page** in your browser: every run, average per domain, CSV export.
 - Spanish and English.
