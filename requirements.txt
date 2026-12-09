@@ -1,0 +1,4 @@
+rapidocr>=3.0
+onnxruntime
+pillow
+numpy

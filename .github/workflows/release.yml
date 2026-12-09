@@ -1,0 +1,72 @@
+# Compila el .exe y el instalador en Windows y los publica en GitHub Releases.
+# Se ejecuta al subir una etiqueta de versión, por ejemplo:  git tag v1.1.0 && git push origin v1.1.0
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Versión
+        id: v
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V=$(grep -oP '^VERSION = "\K[^"]+' src/tracker.py); fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          sed -i "s/^VERSION = \".*\"/VERSION = \"$V\"/" src/tracker.py
+
+      - name: Compilar con PyInstaller
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name DW2RunTracker
+          --icon assets/icon.ico --paths src
+          --collect-all rapidocr --collect-all onnxruntime
+          --hidden-import i18n --hidden-import precios --hidden-import lector
+          --hidden-import historial --hidden-import digimon
+          src/tracker.py
+
+      - name: Comprobar que arranca (lectura de texto incluida)
+        run: |
+          python -c "import sys; sys.path.insert(0,'src'); import lector; from PIL import Image; print(lector.leer(Image.new('RGB',(200,60),'black')))"
+
+      - name: Crear instalador (Inno Setup)
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.v.outputs.version }} installer\DW2RunTracker.iss
+
+      - name: Zip portable
+        run: Compress-Archive -Path dist\DW2RunTracker\* -DestinationPath dist\DW2RunTracker-portable-${{ steps.v.outputs.version }}.zip
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/DW2RunTracker-Setup-${{ steps.v.outputs.version }}.exe
+            dist/DW2RunTracker-portable-${{ steps.v.outputs.version }}.zip
+          generate_release_notes: true
+
+      - name: Guardar artefactos (ejecución manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: DW2RunTracker-${{ steps.v.outputs.version }}
+          path: |
+            dist/DW2RunTracker-Setup-*.exe
+            dist/DW2RunTracker-portable-*.zip
