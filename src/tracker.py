@@ -180,7 +180,7 @@ class Vigilante(threading.Thread):
                 logging.error(traceback.format_exc())
                 self.app.evento("error", tr("error_pantalla"))
                 time.sleep(3)
-            time.sleep(INTERVALO)
+            time.sleep(0.2 if self.estado == "domain" else INTERVALO)
 
     def ciclo(self):
         rect = ventana_juego()
@@ -197,7 +197,15 @@ class Vigilante(threading.Thread):
                                           fill=(0, 0, 0))
         if time.time() - getattr(self, "ultimo_diag", 0) > 60:
             self.ultimo_diag = time.time()
-            logging.info(f"ventana {rect} captura {img.size} estado {self.estado}")
+            logging.info(f"ventana {rect} captura {img.size} estado {self.estado} "
+                         f"lectura avisos {getattr(self, 't_aviso', 0):.1f}s")
+        self.vuelta = getattr(self, "vuelta", 0) + 1
+        if self.estado == "domain":
+            t0 = time.time()
+            self.buscar_capturas(img)      # avisos de Digimon que se unen (cada vuelta)
+            self.t_aviso = time.time() - t0
+            if self.vuelta % 2:
+                return                     # el título del resumen y el piso, en vueltas alternas
         # revisión rápida: el título "Run Summary" está en la franja superior central
         franja = img.crop((int(W * 0.15), 0, int(W * 0.55), int(H * 0.25)))
         if franja.width > 500:
@@ -217,11 +225,6 @@ class Vigilante(threading.Thread):
                 self.run_actual = None
                 self.app.evento("estado", {"estado": "ciudad"})
             return
-        self.vuelta = getattr(self, "vuelta", 0) + 1
-        if self.estado == "domain":
-            self.buscar_capturas(img)      # avisos de Digimon que se unen (duran poco: cada vuelta)
-            if self.vuelta % 3:
-                return                     # el piso basta con revisarlo cada 3 vueltas
         hud = lector.piso_hud(img)
         if not hud and self.estado == "ciudad" and self.vuelta % 3 == 0:
             self.buscar_sprites(img)       # mercado de Digimon abierto: guarda miniaturas nuevas
@@ -260,6 +263,8 @@ class Vigilante(threading.Thread):
         self.niveles.update(niveles)
         self.ofertas = getattr(self, "ofertas", {})
         for sp in ofertas:
+            if sp not in self.ofertas:
+                logging.info(f"quiere unirse: {sp}")
             self.ofertas.setdefault(sp, ahora)
         for sp in confirmados:
             self.ofertas.pop(sp, None)

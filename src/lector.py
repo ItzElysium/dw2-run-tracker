@@ -310,8 +310,8 @@ def mezclar(run, nueva):
 
 UNION = [re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+L[vyu]\.?\s*(\d{1,3})\s+joined\s+the\s+Digi", re.I),
          re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+joins\s+the\s+party", re.I)]
-CONFIRMA = re.compile(r"sent\s+to\s+storage|joins?\s+(the|your)\s+party|joined\s+(the|your)", re.I)
-OFRECE = re.compile(r"wants\s+to\s+join", re.I)
+CONFIRMA = re.compile(r"sent\s*to\s*st|to\s*stor|joins?\s*(the|your)\s*part|joined\s*(the|your)", re.I)
+OFRECE = re.compile(r"wants\s*to(\s*jo)?|to\s*join\s*your", re.I)
 
 
 def capturas_en_pantalla(img, mercado):
