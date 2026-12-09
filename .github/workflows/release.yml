@@ -1,8 +1,11 @@
 # Compila el .exe y el instalador en Windows y los publica en GitHub Releases.
-# Se ejecuta al subir una etiqueta de versión, por ejemplo:  git tag v1.1.0 && git push origin v1.1.0
+# Se ejecuta al publicar un Release en GitHub (Releases > Draft a new release, etiqueta vX.Y.Z)
+# o al subir una etiqueta vX.Y.Z. También se puede lanzar a mano (Actions > release > Run workflow).
 name: release
 
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -30,6 +33,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V=$(grep -oP '^VERSION = "\K[^"]+' src/tracker.py); fi
+          V="${V#v}"
           echo "version=$V" >> "$GITHUB_OUTPUT"
           sed -i "s/^VERSION = \".*\"/VERSION = \"$V\"/" src/tracker.py
 
@@ -60,7 +64,7 @@ jobs:
           files: |
             dist/DW2RunTracker-Setup-${{ steps.v.outputs.version }}.exe
             dist/DW2RunTracker-portable-${{ steps.v.outputs.version }}.zip
-          generate_release_notes: true
+          tag_name: ${{ github.ref_name }}
 
       - name: Guardar artefactos (ejecución manual)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
