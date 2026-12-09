@@ -83,6 +83,11 @@ T = {
                    "{n} listings: same stage and quality (other species)"),
     "f_dg_poco": ("{n} publicaciones de la especie (calidad distinta, poco fiable)",
                   "{n} listings of the species (different quality, unreliable)"),
+    "f_dg_sin_q": ("{n} publicaciones de la especie (calidad aún desconocida)",
+                   "{n} listings of the species (quality not known yet)"),
+    "cap_titulo": ("Capturados en esta run: {n}", "Captured this run: {n}"),
+    "cap_copiar": ("Copia tus Digimon en el juego para ver su calidad y precio exacto.",
+                   "Copy your Digimon in game to see their exact quality and price."),
     "menos_car": ("< 1 Car", "< 1 Car"),
 }
 

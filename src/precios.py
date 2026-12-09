@@ -185,6 +185,16 @@ class Mercado:
         iid = self.byname.get(nombre.lower())
         return iid is not None and any(r["kind"] == 2 and r["item"] == iid for r in self.L[:20000])
 
+    def nombre_especie(self, texto):
+        noms = {v.lower(): v for v in self.SP.values()}
+        t = texto.strip().lower()
+        if t in noms:
+            return noms[t]
+        c = difflib.get_close_matches(t, noms.keys(), 1, 0.8)
+        if not c:   # el OCR puede pegar palabras delante ("Wild Renamon"): probar la última palabra
+            c = difflib.get_close_matches(t.split()[-1], noms.keys(), 1, 0.8) if t.split() else []
+        return noms[c[0]] if c else None
+
     def nombre_mod(self, texto):
         t = re.sub(r"[\d%+.,\-]+", " ", texto).strip().lower()
         c = difflib.get_close_matches(t, self.mod_por_nombre.keys(), 1, 0.85)
@@ -270,6 +280,11 @@ class Mercado:
             (lambda r: r["species"] == sp_id and (st is None or r["stage"] == st), 8, "f_dg_parecida"),
             (lambda r: st is not None and r["stage"] == st, 3, "f_dg_etapa"),
         ]
+        if q is None:
+            c = sorted(precio(r) for r in D if r["species"] == sp_id and (st is None or r["stage"] == st))
+            if c:
+                return statistics.median(c[:5]), tr("f_dg_sin_q", n=len(c)), False
+            return None, tr("f_sin_parecidas"), True
         for f, tol, clave in intentos:
             c = pide(f, tol)
             if len(c) >= 3:
@@ -316,7 +331,9 @@ class Mercado:
             motivo = self.regla(e)
             if e.get("tipo") == "digimon":
                 dd = e["datos"]
-                etiqueta = f"{dd.get('species')} {dd.get('stage') or ''} Q{dd.get('quality')}".replace("  ", " ")
+                etiqueta = " ".join(x for x in (dd.get("species"), dd.get("stage"),
+                                                f"Lv. {dd['level']}" if dd.get("level") else None,
+                                                f"Q{dd['quality']}" if dd.get("quality") is not None else "Q?") if x)
             else:
                 etiqueta = e["nombre"] + (f" Lv. {e['lv']}" if e.get("lv") else "") + \
                     (f" {e['rareza']}" if e.get("rareza") else "") + (" Glitched" if e.get("glitched") else "")

@@ -153,6 +153,8 @@ class Vigilante(threading.Thread):
         self.run_actual = None
         self.geo = None
         self.piso_max = None
+        self.capturas = []                # Digimon que se unieron durante la run actual
+        self.ult_captura = {}
 
     def marcar_entrada(self, fuente="F8"):
         self.cmd.put(("entrada", fuente))
@@ -214,8 +216,11 @@ class Vigilante(threading.Thread):
                 self.app.evento("estado", {"estado": "ciudad"})
             return
         self.vuelta = getattr(self, "vuelta", 0) + 1
-        if self.estado == "domain" and self.vuelta % 3:
-            return                         # dentro del domain basta con revisar el piso cada 3 vueltas
+        if self.estado == "domain":
+            if self.vuelta % 2 == 0:
+                self.buscar_capturas(img)  # avisos de Digimon que se unen
+            if self.vuelta % 3:
+                return                     # el piso basta con revisarlo cada 3 vueltas
         hud = lector.piso_hud(img)
         if hud:
             tema, piso = hud
@@ -228,6 +233,16 @@ class Vigilante(threading.Thread):
                 self.piso_max = max(piso, self.piso_max or piso)
                 self.app.evento("estado", {"estado": "domain", "inicio": self.inicio,
                                            "fuente": self.inicio_fuente, "tema": tema, "piso": piso})
+
+    def buscar_capturas(self, img):
+        """Avisos "X Lv. N joined the Digi-Lab." mientras estás en el domain."""
+        for sp, lv in lector.capturas_en_pantalla(img, self.mercado):
+            clave = (sp, lv)
+            if time.time() - self.ult_captura.get(clave, 0) < 20:
+                continue                  # el mismo aviso sigue en pantalla
+            self.ult_captura[clave] = time.time()
+            self.capturas.append({"species": sp, "level": lv, "quality": None, "stage": None})
+            self.app.evento("capturas", list(self.capturas))
 
     def nuevo_resumen(self, img):
         textos = lector.leer(img)
@@ -244,6 +259,9 @@ class Vigilante(threading.Thread):
         else:
             duracion, fuente = None, None
         self.inicio = None
+        for d in self.capturas:          # los Digimon capturados cuentan en la run
+            run["loot"].append({"tipo": "digimon", "nombre": d["species"], "datos": dict(d), "capturado": True})
+        self.capturas, self.ult_captura = [], {}
         run.update({"id": datetime.now().strftime("%Y%m%d-%H%M%S"), "fin": ahora,
                     "duracion": round(duracion) if duracion else None, "duracion_fuente": fuente,
                     "version": VERSION})
@@ -356,6 +374,7 @@ class App:
         self.overlay_rect = None
         self.nueva_version = None
         self.dg_actual = []
+        self.capturas_vivo = []
         self.clip_ultimo = None
         self.construir()
         self.vig = Vigilante(self)
@@ -460,7 +479,7 @@ class App:
         if self.ultima:
             self.pintar_run(self.ultima)
             self.pintar_sesion()
-        if self.dg_actual:
+        if self.dg_actual or self.capturas_vivo:
             self.pintar_digimon()
         self.ajustar()
 
@@ -556,6 +575,9 @@ class App:
                         self.vig.marcar_entrada("F8")
                     elif dato == 2:
                         self.alternar()
+                elif tipo == "capturas":
+                    self.capturas_vivo = dato
+                    self.pintar_digimon()
                 elif tipo == "version":
                     self.nueva_version = dato
                     self.mostrar_version()
@@ -596,6 +618,10 @@ class App:
     # ----- runs
     def recibir_run(self, run):
         nueva = not any(r["id"] == run["id"] for r in self.runs)
+        if nueva and self.capturas_vivo:
+            self.capturas_vivo = []
+            if not self.dg_actual:
+                self.dg.pack_forget()
         guardada = json.loads(json.dumps(run))
         if nueva:
             self.runs.append(guardada)
@@ -684,6 +710,7 @@ class App:
             p, src, fiable = self.mercado.precio_digimon(d)
             filas.append({"datos": d, "car": p, "fuente": src, "fiable": fiable})
         filas.sort(key=lambda f: -(f["car"] or 0))
+        self.completar_capturados(lista)
         self.dg_actual = filas
         try:
             with open(os.path.join(DATOS, "digimon.jsonl"), "a", encoding="utf-8") as f:
@@ -692,10 +719,45 @@ class App:
             logging.error(traceback.format_exc())
         self.pintar_digimon()
 
+    def completar_capturados(self, lista):
+        """Si copiaste Digimon que se capturaron en la última run, les pone su calidad real."""
+        run = self.ultima
+        if not run:
+            return
+        pend = [e for e in run["loot"] if e.get("capturado") and e["datos"].get("quality") is None]
+        cambio = False
+        for e in pend:
+            d0 = e["datos"]
+            cand = [d for d in lista if (d.get("species") or "").lower() == d0["species"].lower()
+                    and (d0.get("level") is None or d.get("level") == d0["level"])]
+            if cand:
+                e["datos"] = dict(cand[0])
+                lista = [d for d in lista if d is not cand[0]]
+                cambio = True
+        if cambio:
+            run["valor"] = self.mercado.valorar(run["loot"])
+            self.recibir_run(run)
+
     def pintar_digimon(self):
         for c in self.dg_lista.winfo_children():
             c.destroy()
         filas = self.dg_actual
+        if self.capturas_vivo and not filas:      # durante la run: lo que se unió, sin calidad aún
+            self.dg_lbl.config(text=tr("cap_titulo", n=len(self.capturas_vivo)))
+            for d in self.capturas_vivo[-6:]:
+                fr = tk.Frame(self.dg_lista, bg=FONDO)
+                fr.pack(fill="x", padx=8, pady=2)
+                p, _, _ = self.mercado.precio_digimon(d)
+                tk.Label(fr, text=f"{d['species']}" + (f" Lv. {d['level']}" if d.get("level") else ""),
+                         fg=TEXTO, bg=FONDO, font=("Segoe UI", 9), anchor="w").pack(side="left")
+                tk.Label(fr, text=("~" + self.mercado.desglose(p)) if p else tr("sin_precio"), fg=GRIS, bg=FONDO,
+                         font=("Consolas", 9)).pack(side="right")
+            tk.Label(self.dg_lista, text=tr("cap_copiar"), fg=GRIS, bg=FONDO, font=("Segoe UI", 8),
+                     wraplength=ANCHO - 40, justify="left").pack(anchor="w", padx=8, pady=(2, 4))
+            self.dg_btn.config(text="")
+            self.dg.pack(fill="x", padx=14, pady=(0, 8), before=self.pie)
+            self.ajustar()
+            return
         tot = sum(f["car"] or 0 for f in filas)
         self.dg_lbl.config(text=tr("dg_titulo", n=len(filas), plane=self.mercado.plane(tot)))
         for f in filas[:6]:

@@ -306,3 +306,22 @@ def mezclar(run, nueva):
         else:
             run["loot"].append(e); cambio = True
     return cambio
+
+
+UNION = [re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+L[vyu]\.?\s*(\d{1,3})\s+joined\s+the\s+Digi", re.I),
+         re.compile(r"([A-Za-z][A-Za-z0-9\-\. ]{1,20}?)\s+joins\s+the\s+party", re.I)]
+
+
+def capturas_en_pantalla(img, mercado):
+    """Busca los avisos "X Lv. N joined the Digi-Lab." / "X joins the party." en toda la ventana.
+    Devuelve [(especie, nivel o None)]."""
+    W = img.width
+    esc = img if W <= 1400 else img.resize((1400, int(img.height * 1400 / W)))
+    txt = " ".join(t[4] for t in leer(esc))
+    out = []
+    for rx in UNION:
+        for m in rx.finditer(txt):
+            sp = mercado.nombre_especie(m.group(1))
+            if sp:
+                out.append((sp, int(m.group(2)) if rx.groups > 1 else None))
+    return out
